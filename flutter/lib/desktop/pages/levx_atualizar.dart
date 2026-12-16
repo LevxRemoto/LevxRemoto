@@ -63,7 +63,7 @@ class _LevxCardAtualizacaoState extends State<LevxCardAtualizacao> {
     try {
       final atual = _versao(await bind.mainGetVersion());
       if (atual == null) return;
-      final flavor = isOutgoingOnly ? 'Tecnico' : 'Cliente';
+      final flavor = bind.isOutgoingOnly() ? 'Tecnico' : 'Cliente';
       final re = RegExp('^LevxRemoto-$flavor-v(\\d+\\.\\d+\\.\\d+)-x86_64\\.exe\$');
       c = HttpClient()..connectionTimeout = const Duration(seconds: 15);
       final req = await c.getUrl(Uri.parse(_kApi));
