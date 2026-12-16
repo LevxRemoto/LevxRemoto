@@ -38,7 +38,9 @@ class _GravBody extends StatefulWidget {
 class _GravBodyState extends State<_GravBody> {
   String? _meta; // caminho do .json
   bool _procurando = true;
-  bool _zoom = true, _cursor = true, _audio = true;
+  bool _zoom = true, _cursor = true, _audio = true, _mic = true;
+  bool _temAudio = false, _temMic = false;
+  String _micErro = '';
   String _qual = 'wa';
   bool _gerando = false;
   int _prog = 0;
@@ -82,10 +84,23 @@ class _GravBodyState extends State<_GravBody> {
           }
           if (melhor != null &&
               DateTime.now().difference(t!).inSeconds < 120) {
+            bool temAudio = true, temMic = false;
+            String micErro = '';
+            try {
+              final j = jsonDecode(await melhor!.readAsString());
+              temAudio = j['has_audio'] == true;
+              temMic = j['has_mic'] == true;
+              micErro = (j['mic_erro'] ?? '').toString();
+            } catch (_) {}
             if (mounted) {
               setState(() {
                 _meta = melhor!.path;
                 _procurando = false;
+                _temAudio = temAudio;
+                _temMic = temMic;
+                _micErro = micErro;
+                _mic = temMic;
+                _audio = temAudio && !temMic;
               });
             }
             return;
@@ -118,8 +133,9 @@ class _GravBodyState extends State<_GravBody> {
         _meta!,
         _zoom ? '1' : '0',
         _cursor ? '1' : '0',
-        _audio ? '1' : '0',
-        _qual
+        (_audio && _temAudio) ? '1' : '0',
+        _qual,
+        (_mic && _temMic) ? '1' : '0'
       ]);
     } catch (e) {
       setState(() {
@@ -251,7 +267,21 @@ class _GravBodyState extends State<_GravBody> {
         const Text('Escolha como quer o vídeo final:'),
         _chk('Zoom automático nos cliques', _zoom, (v) => setState(() => _zoom = v)),
         _chk('Cursor LevxRemoto (seta roxa)', _cursor, (v) => setState(() => _cursor = v)),
-        _chk('Incluir áudio', _audio, (v) => setState(() => _audio = v)),
+        if (_temMic)
+          _chk('Incluir minha voz (microfone)', _mic, (v) => setState(() => _mic = v)),
+        if (_temAudio)
+          _chk('Incluir o som do computador do cliente', _audio,
+              (v) => setState(() => _audio = v)),
+        if (!_temMic && !_temAudio)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(
+              _micErro.isNotEmpty
+                  ? 'Esta gravação ficou sem áudio: o microfone falhou ($_micErro).'
+                  : 'Esta gravação não tem áudio: nenhum microfone foi escolhido e o cliente não enviou som.',
+              style: const TextStyle(color: Colors.orange, fontSize: 13),
+            ),
+          ),
         const SizedBox(height: 4),
         const Text('Tamanho:'),
         _rad('WhatsApp (cerca de 10 MB por minuto)', 'wa'),
