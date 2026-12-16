@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../../common.dart';
+import '../../models/platform_model.dart';
 
 const String kLevxPainel = 'https://painel.levxsistemas.com.br';
 const Color _kRoxo = Color(0xFF910EE2);
@@ -30,8 +31,12 @@ class _Pc {
   _Pc(this.rid, this.name, this.client, this.group, this.online);
 }
 
-/// Token do tecnico logado (usado para enviar gravacoes ao painel).
-String levxTokenTecnico = '';
+/// Token do tecnico logado: guardado na configuracao local para que as janelas
+/// de sessao (outro processo de tela) tambem enxerguem.
+String levxGetToken() => bind.mainGetLocalOption(key: 'levx-token');
+void levxSetToken(String t) {
+  bind.mainSetLocalOption(key: 'levx-token', value: t);
+}
 
 class _LevxTecnicoPageState extends State<LevxTecnicoPage> {
   final _email = TextEditingController();
@@ -83,7 +88,7 @@ class _LevxTecnicoPageState extends State<LevxTecnicoPage> {
       if (r.statusCode == 200) {
         final j = jsonDecode(r.body);
         _token = j['token'].toString();
-        levxTokenTecnico = _token!;
+        levxSetToken(_token!);
         _nome = (j['name'] ?? '').toString();
         _senha.clear();
         await _atualizar();
@@ -130,7 +135,7 @@ class _LevxTecnicoPageState extends State<LevxTecnicoPage> {
   void _sair({String msg = ''}) {
     _timer?.cancel();
     if (!mounted) return;
-    levxTokenTecnico = '';
+    levxSetToken('');
     setState(() {
       _token = null;
       _pcs = [];
