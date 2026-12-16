@@ -2528,6 +2528,8 @@ impl AudioHandler {
             };
             let channels = self.channels;
             let n = decoded_frames * channels as usize;
+            // LevxRemoto: guarda o audio do cliente para a gravacao
+            crate::levx_rec::audio(&buffer[0..n], self.sample_rate.0, channels);
             #[cfg(not(target_os = "linux"))]
             {
                 let config = DecodedAudioConfig {
@@ -2757,6 +2759,10 @@ impl VideoHandler {
     pub fn record_screen(&mut self, start: bool, id: String, display_idx: usize, camera: bool) {
         self.record = false;
         if start {
+            // LevxRemoto: anota audio e cliques junto com o video
+            if !camera {
+                crate::levx_rec::start(&crate::ui_interface::video_save_directory(false), &id);
+            }
             self.recorder = Recorder::new(RecorderContext {
                 server: false,
                 id,
@@ -2767,6 +2773,7 @@ impl VideoHandler {
             })
             .map_or(Default::default(), |r| Arc::new(Mutex::new(Some(r))));
         } else {
+            crate::levx_rec::stop();
             self.recorder = Default::default();
         }
 
