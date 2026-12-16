@@ -14,22 +14,13 @@ const PAINEL: &str = "https://painel.levxsistemas.com.br";
 const INTERVALO: Duration = Duration::from_secs(30);
 
 fn token() -> String {
-    let path = Config::path("levx-agent.token");
-    if let Ok(t) = fs::read_to_string(&path) {
-        let t = t.trim().to_owned();
-        if t.len() >= 32 {
-            return t;
-        }
-    }
-    let t = format!(
-        "{}{}",
-        uuid::Uuid::new_v4().simple(),
-        uuid::Uuid::new_v4().simple()
-    );
-    if let Err(e) = fs::write(&path, &t) {
-        log::warn!("levx: nao foi possivel gravar o token: {e}");
-    }
-    t
+    // Derivado do identificador da maquina: e o mesmo no servico do Windows e no programa
+    // aberto pelo usuario (antes cada um gerava o seu e o painel recusava o segundo).
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(b"levxremoto|agente|");
+    h.update(hbb_common::get_uuid());
+    h.finalize().iter().map(|b| format!("{:02x}", b)).collect()
 }
 
 fn aplicar_senha(senha: &str) {
