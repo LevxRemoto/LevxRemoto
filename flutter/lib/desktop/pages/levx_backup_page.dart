@@ -6,7 +6,7 @@ import '../../common.dart';
 
 const _roxo = Color(0xFF910EE2);
 
-String _g(String k) => bind.mainGetOption(key: k);
+String _g(String k) => bind.mainGetOptionSync(key: k);
 Future<void> _s(String k, String v) => bind.mainSetOption(key: k, value: v);
 
 /// Botao no painel esquerdo da tela inicial do Cliente.
