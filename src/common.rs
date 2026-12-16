@@ -2519,6 +2519,10 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 pub fn apply_levx_branding() {
     *config::APP_NAME.write().unwrap() = "LevxRemoto".to_owned();
     let mut d = config::DEFAULT_SETTINGS.write().unwrap();
+    // Cliente: so recebe conexoes; so entra com a senha entregue pelo painel
+    d.insert("verification-method".to_owned(), "use-permanent-password".to_owned());
+    d.insert("approve-mode".to_owned(), "password".to_owned());
+    config::HARD_SETTINGS.write().unwrap().insert("conn-type".to_owned(), "incoming".to_owned());
     d.insert(
         "custom-rendezvous-server".to_owned(),
         "remote.levxsistemas.com.br".to_owned(),
