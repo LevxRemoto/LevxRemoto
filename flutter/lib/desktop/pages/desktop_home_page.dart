@@ -25,6 +25,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 import '../widgets/button.dart';
 import 'levx_backup_page.dart';
+import 'levx_atualizar.dart';
 
 class DesktopHomePage extends StatefulWidget {
   const DesktopHomePage({Key? key}) : super(key: key);
@@ -92,6 +93,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       ),
       buildTip(context),
       if (!isOutgoingOnly) buildIDBoard(context),
+      const LevxCardAtualizacao(),
       if (!isOutgoingOnly) levxBotaoBackup(context),
       // LevxRemoto Cliente: sem painel de senha (a senha vem do painel web)
       if (!isOutgoingOnly && !isIncomingOnly) buildPasswordBoard(context),
