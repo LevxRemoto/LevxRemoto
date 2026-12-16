@@ -1269,6 +1269,9 @@ impl<T: InvokeUiSession> Session<T> {
             (x, y)
         };
 
+        // LevxRemoto: anota o mouse para a gravacao (zoom e cursor)
+        crate::levx_rec::mouse(mask, x, y);
+
         // #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let (alt, ctrl, shift, command) =
             keyboard::client::get_modifiers_state(alt, ctrl, shift, command);
