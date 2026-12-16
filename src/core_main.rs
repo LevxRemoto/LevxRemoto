@@ -43,6 +43,14 @@ fn finish_macos_update(result: hbb_common::ResultType<()>) -> Option<CoreMainAct
 /// If it returns [`Some`], the action determines whether to start the UI or report failure.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn core_main() -> Option<CoreMainAction> {
+    // LevxRemoto: modo "renderizar gravacao" (usado pelo app Tecnico, sem abrir a interface)
+    {
+        let a: Vec<String> = std::env::args().collect();
+        if a.get(1).map(|s| s.as_str()) == Some("--levx-render") {
+            let _ = crate::levx_rec::cli(&a[1..]);
+            return None;
+        }
+    }
     crate::common::apply_levx_branding();
     // Before global_init: with drm its is_x11() can read Config (allow-drm-capture), and Config
     // loads from a path named after the custom client's app name. global_init's first two steps
