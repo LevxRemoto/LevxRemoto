@@ -687,6 +687,7 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         crate::common::set_server_running(true);
         // LevxRemoto: so o processo que atende conexoes (servico) fala com o painel
         // roda tambem no modo "executar sem instalar" (la o processo nao e o --server)
+        #[cfg(not(target_os = "android"))]
         if option_env!("LEVX_FLAVOR") != Some("tecnico") {
             crate::levx_agent::start();
         }
