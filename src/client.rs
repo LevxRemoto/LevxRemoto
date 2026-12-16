@@ -2762,6 +2762,7 @@ impl VideoHandler {
             // LevxRemoto: anota audio e cliques junto com o video
             if !camera {
                 crate::levx_rec::start(&crate::ui_interface::video_save_directory(false), &id);
+                crate::levx_rec::mic(&hbb_common::config::LocalConfig::get_option("levx-mic"));
             }
             self.recorder = Recorder::new(RecorderContext {
                 server: false,
