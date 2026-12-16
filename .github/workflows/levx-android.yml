@@ -84,6 +84,13 @@ jobs:
           persist-credentials: false
           submodules: recursive
 
+      - name: Ler a versao do projeto
+        shell: bash
+        run: |
+          v=$(grep -m1 '^version = ' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
+          echo "Versao: $v"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
       - name: Install flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
