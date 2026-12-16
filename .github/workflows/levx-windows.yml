@@ -13,6 +13,13 @@ on:
       publish-update-metadata:
         type: boolean
         default: false
+      flavor:
+        description: Qual programa compilar
+        type: choice
+        options:
+          - cliente
+          - tecnico
+        default: cliente
 
 permissions:
   contents: write
@@ -53,6 +60,7 @@ env:
   # for arm64 linux because official Dart SDK does not work
   FLUTTER_ELINUX_VERSION: "3.16.9"
   TAG_NAME: "${{ inputs.upload-tag }}"
+  LEVX_FLAVOR: "${{ inputs.flavor }}"
   VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
   # vcpkg version: 2026.07.29
   # If we change the `VCPKG COMMIT_ID`, please remember:
@@ -542,7 +550,8 @@ jobs:
         if: env.UPLOAD_ARTIFACT == 'true' && env.PUBLISH_UPDATE_METADATA != 'true'
         shell: pwsh
         run: |
-          Get-ChildItem ./SignOutput/rustdesk-*.exe, ./SignOutput/rustdesk-*.msi | ForEach-Object { Rename-Item -LiteralPath $_.FullName -NewName ($_.Name -replace '^rustdesk-','LevxRemoto-Cliente-v') }
+          $f = if ('${{ inputs.flavor }}' -eq 'tecnico') { 'Tecnico' } else { 'Cliente' }
+          Get-ChildItem ./SignOutput/rustdesk-*.exe, ./SignOutput/rustdesk-*.msi | ForEach-Object { Rename-Item -LiteralPath $_.FullName -NewName ($_.Name -replace '^rustdesk-', ('LevxRemoto-' + $f + '-v')) }
           Get-ChildItem ./SignOutput
 
       - name: Publish Release
@@ -552,7 +561,7 @@ jobs:
           prerelease: true
           tag_name: ${{ env.TAG_NAME }}
           files: |
-            ./SignOutput/LevxRemoto-Cliente-*.msi
-            ./SignOutput/LevxRemoto-Cliente-*.exe
+            ./SignOutput/LevxRemoto-*.msi
+            ./SignOutput/LevxRemoto-*.exe
 
   # The fallback for the flutter version, we use Sciter for 32bit Windows.
