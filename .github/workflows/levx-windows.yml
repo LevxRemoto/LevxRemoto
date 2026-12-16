@@ -538,6 +538,13 @@ jobs:
           path: ./SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi
           if-no-files-found: error
 
+      - name: Renomear instaladores para LevxRemoto Cliente
+        if: env.UPLOAD_ARTIFACT == 'true' && env.PUBLISH_UPDATE_METADATA != 'true'
+        shell: pwsh
+        run: |
+          Get-ChildItem ./SignOutput/rustdesk-*.exe, ./SignOutput/rustdesk-*.msi | ForEach-Object { Rename-Item -LiteralPath $_.FullName -NewName ($_.Name -replace '^rustdesk-','LevxRemoto-Cliente-v') }
+          Get-ChildItem ./SignOutput
+
       - name: Publish Release
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         if: env.UPLOAD_ARTIFACT == 'true' && env.PUBLISH_UPDATE_METADATA != 'true'
@@ -545,7 +552,7 @@ jobs:
           prerelease: true
           tag_name: ${{ env.TAG_NAME }}
           files: |
-            ./SignOutput/rustdesk-*.msi
-            ./SignOutput/rustdesk-*.exe
+            ./SignOutput/LevxRemoto-Cliente-*.msi
+            ./SignOutput/LevxRemoto-Cliente-*.exe
 
   # The fallback for the flutter version, we use Sciter for 32bit Windows.
