@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../common.dart';
 import 'levx_tecnico_page.dart';
+import 'levx_formulario.dart';
 
 const _roxo = Color(0xFF910EE2);
 
@@ -159,7 +160,7 @@ class _GravBodyState extends State<_GravBody> {
   Future<void> _enviar() async {
     final f = _final;
     if (f == null) return;
-    if (levxTokenTecnico.isEmpty) {
+    if (levxGetToken().isEmpty) {
       setState(() => _erro =
           'Para gerar o link, entre na tela do Técnico (login do painel).');
       return;
@@ -174,7 +175,7 @@ class _GravBodyState extends State<_GravBody> {
       final tam = await file.length();
       c = HttpClient()..connectionTimeout = const Duration(seconds: 20);
       final req = await c.postUrl(Uri.parse('$kLevxPainel/api/v1/gravacoes'));
-      req.headers.set('Authorization', 'Bearer $levxTokenTecnico');
+      req.headers.set('Authorization', 'Bearer ${levxGetToken()}');
       req.headers.set('Content-Type', 'application/octet-stream');
       req.headers.set('X-Rid', Uri.encodeComponent(widget.rid));
       req.headers.set('X-Nome', Uri.encodeComponent(widget.nome));
@@ -185,6 +186,7 @@ class _GravBodyState extends State<_GravBody> {
       if (resp.statusCode == 200) {
         final j = jsonDecode(body);
         setState(() => _link = (j['link'] ?? '').toString());
+        levxGravacaoPorId[widget.rid] = (j['id'] ?? '').toString();
       } else {
         setState(() => _erro = 'O painel recusou o envio (${resp.statusCode}).');
       }
