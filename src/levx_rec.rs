@@ -5,7 +5,10 @@ use std::{
     io::{BufRead, BufReader, BufWriter, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -23,6 +26,12 @@ struct Rec {
     channels: u16,
     events: BufWriter<File>,
     last_move_ms: u64,
+    // microfone do tecnico (opcional)
+    mic_stop: Option<Arc<AtomicBool>>,
+    mic_thread: Option<std::thread::JoinHandle<()>>,
+    mic_rate: u32,
+    mic_ch: u16,
+    mic_erro: String,
 }
 
 static REC: Mutex<Option<Rec>> = Mutex::new(None);
@@ -72,6 +81,11 @@ pub fn start(dir: &str, id: &str) {
         channels: 0,
         events: BufWriter::new(ev),
         last_move_ms: 0,
+        mic_stop: None,
+        mic_thread: None,
+        mic_rate: 0,
+        mic_ch: 0,
+        mic_erro: String::new(),
     });
 }
 
@@ -79,6 +93,12 @@ pub fn start(dir: &str, id: &str) {
 pub fn stop() {
     let mut g = lock();
     if let Some(mut r) = g.take() {
+        if let Some(st) = r.mic_stop.take() {
+            st.store(true, Ordering::Relaxed);
+        }
+        if let Some(h) = r.mic_thread.take() {
+            let _ = h.join();
+        }
         let _ = r.events.flush();
         if let Some(p) = r.pcm.as_mut() {
             let _ = p.flush();
@@ -90,8 +110,41 @@ pub fn stop() {
             "audio_rate": r.rate,
             "audio_channels": r.channels,
             "has_audio": r.pcm.is_some(),
+            "has_mic": r.mic_rate > 0 && r.mic_ch > 0,
+            "mic_rate": r.mic_rate,
+            "mic_channels": r.mic_ch,
+            "mic_erro": r.mic_erro,
         });
         let _ = fs::write(r.dir.join(format!("{}.json", r.base)), meta.to_string());
+    }
+}
+
+/// Liga a captura do microfone do tecnico (nome do aparelho; vazio = sem microfone).
+/// Chamar logo depois de start().
+pub fn mic(nome: &str) {
+    if nome.trim().is_empty() || nome == "__nenhum__" {
+        return;
+    }
+    let mut g = lock();
+    let r = match g.as_mut() {
+        Some(r) => r,
+        None => return,
+    };
+    if r.mic_stop.is_some() {
+        return;
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let dest = r.dir.join(format!("{}.mic.pcm", r.base));
+    match micimpl::abrir(nome.to_string(), dest, stop.clone(), r.t0) {
+        Ok((h, rate, ch)) => {
+            r.mic_stop = Some(stop);
+            r.mic_thread = Some(h);
+            r.mic_rate = rate;
+            r.mic_ch = ch;
+        }
+        Err(e) => {
+            r.mic_erro = e;
+        }
     }
 }
 
@@ -322,6 +375,7 @@ pub struct Opts {
     pub zoom: bool,
     pub cursor: bool,
     pub audio: bool,
+    pub mic: bool,
     pub quality: String, // "wa" | "alta" | "orig"
 }
 
@@ -339,6 +393,9 @@ pub fn render(meta_path: &str, o: &Opts) -> Result<PathBuf, String> {
     let rate = meta["audio_rate"].as_u64().unwrap_or(0);
     let ch = meta["audio_channels"].as_u64().unwrap_or(0);
     let has_audio = meta["has_audio"].as_bool().unwrap_or(false) && rate > 0 && ch > 0;
+    let mic_rate = meta["mic_rate"].as_u64().unwrap_or(0);
+    let mic_ch = meta["mic_channels"].as_u64().unwrap_or(0);
+    let has_mic = meta["has_mic"].as_bool().unwrap_or(false) && mic_rate > 0 && mic_ch > 0;
 
     // video original: o arquivo webm/mp4 mais novo gravado durante a sessao
     let mut video: Option<(u64, PathBuf)> = None;
@@ -418,18 +475,46 @@ pub fn render(meta_path: &str, o: &Opts) -> Result<PathBuf, String> {
     let out = dir.join(format!("{}-final.mp4", stem));
     let pcm = base.with_extension("audio.pcm");
     let use_audio = o.audio && has_audio && pcm.exists();
+    let micpcm = base.with_extension("mic.pcm");
+    let use_mic = o.mic && has_mic && micpcm.exists();
     let maxrate_n: i64 = maxrate.trim_end_matches('k').parse().unwrap_or(1250);
     let mut enc = cmd(&ff);
     enc.args(["-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s"]);
     enc.arg(format!("{}x{}", ow, oh));
     enc.args(["-r", "30", "-i", "-"]);
+    let abr_k: u64 = abr.trim_end_matches('k').parse().unwrap_or(64);
+    let mut idx_cli: Option<usize> = None;
+    let mut idx_mic: Option<usize> = None;
+    let mut prox = 1usize;
     if use_audio {
         enc.args(["-f", "s16le", "-ar", &rate.to_string(), "-ac", &ch.to_string(), "-i"]).arg(&pcm);
-        let abr_k: u64 = abr.trim_end_matches('k').parse().unwrap_or(64);
-        let abr_k = abr_k.min(80 * ch.max(1));
-        enc.args(["-map", "0:v", "-map", "1:a", "-c:a", "aac", "-ar", "48000", "-b:a", &format!("{}k", abr_k)]);
-    } else {
-        enc.args(["-map", "0:v", "-an"]);
+        idx_cli = Some(prox);
+        prox += 1;
+    }
+    if use_mic {
+        enc.args(["-f", "s16le", "-ar", &mic_rate.to_string(), "-ac", &mic_ch.to_string(), "-i"]).arg(&micpcm);
+        idx_mic = Some(prox);
+    }
+    match (idx_cli, idx_mic) {
+        (Some(a), Some(m)) => {
+            let filtro = format!(
+                "[{a}:a]aresample=48000,aformat=channel_layouts=stereo[ca];[{m}:a]aresample=48000,aformat=channel_layouts=stereo[ma];[ca][ma]amix=inputs=2:duration=longest:normalize=0[aout]",
+                a = a,
+                m = m
+            );
+            enc.args(["-filter_complex", &filtro, "-map", "0:v", "-map", "[aout]", "-c:a", "aac", "-ar", "48000", "-b:a", &format!("{}k", abr_k.max(96))]);
+        }
+        (Some(a), None) => {
+            let abr_k = abr_k.min(80 * ch.max(1));
+            enc.args(["-map", "0:v", "-map", &format!("{}:a", a), "-c:a", "aac", "-ar", "48000", "-b:a", &format!("{}k", abr_k)]);
+        }
+        (None, Some(m)) => {
+            let abr_k = abr_k.min(80 * mic_ch.max(1));
+            enc.args(["-map", "0:v", "-map", &format!("{}:a", m), "-c:a", "aac", "-ar", "48000", "-b:a", &format!("{}k", abr_k)]);
+        }
+        (None, None) => {
+            enc.args(["-map", "0:v", "-an"]);
+        }
     }
     enc.args([
         "-c:v", "libx264", "-preset", "medium", "-crf", &crf.to_string(),
@@ -508,7 +593,7 @@ pub fn render(meta_path: &str, o: &Opts) -> Result<PathBuf, String> {
         return Err(msg);
     }
     let _ = fs::remove_file(&log_path);
-    for ext in ["audio.pcm", "events.csv"] {
+    for ext in ["audio.pcm", "mic.pcm", "events.csv"] {
         let _ = fs::remove_file(base.with_extension(ext));
     }
     if o.quality != "orig" {
@@ -639,8 +724,16 @@ fn blend(dst: &mut [u8], dw: usize, dh: usize, sp: &[u8], sw: usize, sh: usize, 
     }
 }
 
-/// Entrada de linha de comando: --levx-render <meta.json> <zoom 0|1> <cursor 0|1> <audio 0|1> <wa|alta|orig>
+/// Entrada de linha de comando:
+///   --levx-render <meta.json> <zoom 0|1> <cursor 0|1> <audio 0|1> <wa|alta|orig> [mic 0|1]
+///   --levx-mics <arquivo de saida>
+///   --levx-mictest <arquivo de saida> <nome do microfone>
 pub fn cli(args: &[String]) -> i32 {
+    match args.get(0).map(|s| s.as_str()) {
+        Some("--levx-mics") => return cli_mics(args),
+        Some("--levx-mictest") => return cli_mictest(args),
+        _ => {}
+    }
     if args.len() < 6 {
         return 2;
     }
@@ -648,6 +741,7 @@ pub fn cli(args: &[String]) -> i32 {
         zoom: args[2] == "1",
         cursor: args[3] == "1",
         audio: args[4] == "1",
+        mic: args.get(6).map_or(false, |m| m == "1"),
         quality: args[5].clone(),
     };
     match render(&args[1], &o) {
@@ -655,6 +749,241 @@ pub fn cli(args: &[String]) -> i32 {
         Err(e) => {
             let base = PathBuf::from(&args[1]).with_extension("");
             write_result(&base, &format!("ERRO: {}", e));
+            1
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Microfone do tecnico (cpal so existe no Windows e no macOS neste projeto)
+// ---------------------------------------------------------------------------
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod micimpl {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use std::{
+        fs::File,
+        io::{BufWriter, Write},
+        path::PathBuf,
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            mpsc, Arc, Mutex,
+        },
+        time::{Duration, Instant},
+    };
+
+    /// (lista de microfones, nome do padrao)
+    pub fn listar() -> (Vec<String>, String) {
+        let host = cpal::default_host();
+        let mut v: Vec<String> = Vec::new();
+        if let Ok(it) = host.input_devices() {
+            for d in it {
+                if let Ok(n) = d.name() {
+                    if !v.contains(&n) {
+                        v.push(n);
+                    }
+                }
+            }
+        }
+        let padrao = host
+            .default_input_device()
+            .and_then(|d| d.name().ok())
+            .unwrap_or_default();
+        (v, padrao)
+    }
+
+    fn escolher(host: &cpal::Host, nome: &str) -> Option<cpal::Device> {
+        if !nome.is_empty() && nome != "__padrao__" {
+            if let Ok(it) = host.input_devices() {
+                for d in it {
+                    if d.name().ok().as_deref() == Some(nome) {
+                        return Some(d);
+                    }
+                }
+            }
+        }
+        host.default_input_device()
+    }
+
+    fn montar<T, F>(
+        dev: &cpal::Device,
+        cfg: &cpal::SupportedStreamConfig,
+        mut sink: F,
+    ) -> Result<cpal::Stream, String>
+    where
+        T: cpal::SizedSample,
+        f32: cpal::FromSample<T>,
+        F: FnMut(&[f32]) + Send + 'static,
+    {
+        dev.build_input_stream(
+            &cfg.config(),
+            move |data: &[T], _: &cpal::InputCallbackInfo| {
+                let v: Vec<f32> = data
+                    .iter()
+                    .map(|s| <f32 as cpal::FromSample<T>>::from_sample_(*s))
+                    .collect();
+                sink(&v);
+            },
+            |_e| {},
+            None,
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn abrir(
+        nome: String,
+        dest: PathBuf,
+        stop: Arc<AtomicBool>,
+        t0: Instant,
+    ) -> Result<(std::thread::JoinHandle<()>, u32, u16), String> {
+        let (tx, rx) = mpsc::channel::<Result<(u32, u16), String>>();
+        let stop2 = stop.clone();
+        let h = std::thread::spawn(move || {
+            let host = cpal::default_host();
+            let dev = match escolher(&host, &nome) {
+                Some(d) => d,
+                None => {
+                    let _ = tx.send(Err("nenhum microfone encontrado".to_string()));
+                    return;
+                }
+            };
+            let cfg = match dev.default_input_config() {
+                Ok(c) => c,
+                Err(e) => {
+                    let _ = tx.send(Err(format!("microfone indisponivel: {}", e)));
+                    return;
+                }
+            };
+            let rate = cfg.sample_rate().0;
+            let ch = cfg.channels();
+            let f = match File::create(&dest) {
+                Ok(f) => f,
+                Err(e) => {
+                    let _ = tx.send(Err(e.to_string()));
+                    return;
+                }
+            };
+            let w = Arc::new(Mutex::new(BufWriter::new(f)));
+            let w2 = w.clone();
+            let mut inicio = true;
+            let sink = move |s: &[f32]| {
+                let mut g = match w2.lock() {
+                    Ok(g) => g,
+                    Err(p) => p.into_inner(),
+                };
+                if inicio {
+                    inicio = false;
+                    // silencio ate o momento em que o microfone abriu (mantem sincronia)
+                    let pad = (t0.elapsed().as_millis() as u64) * rate as u64 / 1000;
+                    let z = vec![0u8; (pad as usize) * ch as usize * 2];
+                    let _ = g.write_all(&z);
+                }
+                let mut b: Vec<u8> = Vec::with_capacity(s.len() * 2);
+                for x in s {
+                    let v = (x.max(-1.0).min(1.0) * 32767.0) as i16;
+                    b.extend_from_slice(&v.to_le_bytes());
+                }
+                let _ = g.write_all(&b);
+            };
+            let stream = match cfg.sample_format() {
+                cpal::SampleFormat::I16 => montar::<i16, _>(&dev, &cfg, sink),
+                cpal::SampleFormat::I32 => montar::<i32, _>(&dev, &cfg, sink),
+                cpal::SampleFormat::U16 => montar::<u16, _>(&dev, &cfg, sink),
+                cpal::SampleFormat::F32 => montar::<f32, _>(&dev, &cfg, sink),
+                _ => Err("formato de audio do microfone nao suportado".to_string()),
+            };
+            let stream = match stream {
+                Ok(s) => s,
+                Err(e) => {
+                    let _ = tx.send(Err(e));
+                    return;
+                }
+            };
+            if let Err(e) = stream.play() {
+                let _ = tx.send(Err(e.to_string()));
+                return;
+            }
+            let _ = tx.send(Ok((rate, ch)));
+            while !stop2.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            drop(stream);
+            if let Ok(mut g) = w.lock() {
+                let _ = g.flush();
+            };
+        });
+        match rx.recv_timeout(Duration::from_secs(3)) {
+            Ok(Ok((r, c))) => Ok((h, r, c)),
+            Ok(Err(e)) => Err(e),
+            Err(_) => {
+                stop.store(true, Ordering::Relaxed);
+                Err("o microfone nao respondeu".to_string())
+            }
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+mod micimpl {
+    use std::{
+        path::PathBuf,
+        sync::{atomic::AtomicBool, Arc},
+        time::Instant,
+    };
+
+    pub fn listar() -> (Vec<String>, String) {
+        (Vec::new(), String::new())
+    }
+
+    pub fn abrir(
+        _nome: String,
+        _dest: PathBuf,
+        _stop: Arc<AtomicBool>,
+        _t0: Instant,
+    ) -> Result<(std::thread::JoinHandle<()>, u32, u16), String> {
+        Err("microfone nao suportado neste sistema".to_string())
+    }
+}
+
+/// --levx-mics <arquivo de saida>: grava um JSON com a lista de microfones.
+fn cli_mics(args: &[String]) -> i32 {
+    if args.len() < 2 {
+        return 2;
+    }
+    let (v, padrao) = micimpl::listar();
+    let j = serde_json::json!({ "mics": v, "padrao": padrao });
+    let _ = fs::write(&args[1], j.to_string());
+    0
+}
+
+/// --levx-mictest <arquivo de saida> <nome>: capta 2 segundos e grava "OK <nivel 0-100>" ou "ERRO: ...".
+fn cli_mictest(args: &[String]) -> i32 {
+    if args.len() < 3 {
+        return 2;
+    }
+    let out = PathBuf::from(&args[1]);
+    let tmp = std::env::temp_dir().join("levx-mictest.pcm");
+    let stop = Arc::new(AtomicBool::new(false));
+    match micimpl::abrir(args[2].clone(), tmp.clone(), stop.clone(), Instant::now()) {
+        Ok((h, _r, _c)) => {
+            std::thread::sleep(std::time::Duration::from_millis(2000));
+            stop.store(true, Ordering::Relaxed);
+            let _ = h.join();
+            let mut pico: i32 = 0;
+            if let Ok(b) = fs::read(&tmp) {
+                for c in b.chunks_exact(2) {
+                    let v = i16::from_le_bytes([c[0], c[1]]) as i32;
+                    if v.abs() > pico {
+                        pico = v.abs();
+                    }
+                }
+            }
+            let _ = fs::remove_file(&tmp);
+            let pct = (pico as f64 / 32767.0 * 100.0).round() as i32;
+            let _ = fs::write(&out, format!("OK {}", pct));
+            0
+        }
+        Err(e) => {
+            let _ = fs::write(&out, format!("ERRO: {}", e));
             1
         }
     }
