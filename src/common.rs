@@ -2515,6 +2515,20 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
     ThrottledInterval::new(i)
 }
 
+/// LevxRemoto: nome do app e servidor padrao embutidos no programa.
+pub fn apply_levx_branding() {
+    *config::APP_NAME.write().unwrap() = "LevxRemoto".to_owned();
+    let mut d = config::DEFAULT_SETTINGS.write().unwrap();
+    d.insert(
+        "custom-rendezvous-server".to_owned(),
+        "177.153.35.110".to_owned(),
+    );
+    d.insert(
+        "key".to_owned(),
+        "XifKq9kxv86ZcfceYMwoLIIb3JmPPYNWGHDKF0qFtRg=".to_owned(),
+    );
+}
+
 pub fn load_custom_client() {
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
