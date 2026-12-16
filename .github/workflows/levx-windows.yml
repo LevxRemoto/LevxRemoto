@@ -447,7 +447,10 @@ jobs:
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
           pip3 install -r requirements.txt
-          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
+          # o instalador procura <nome do app>.exe: renomeia o executavel principal
+          mv ../../rustdesk/rustdesk.exe ../../rustdesk/LevxRemoto.exe
+          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/LevxRemoto.exe
+          mv ../../rustdesk/LevxRemoto.exe ../../rustdesk/rustdesk.exe
           popd
           mkdir -p ./SignOutput
           mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.exe
