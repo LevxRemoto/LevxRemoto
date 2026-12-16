@@ -43,6 +43,7 @@ import '../common.dart';
 import '../utils/image.dart' as img;
 import '../common/widgets/dialog.dart';
 import 'input_model.dart';
+import '../desktop/pages/levx_gravacao.dart';
 import 'platform_model.dart';
 import 'package:flutter_hbb/utils/scale.dart';
 
@@ -4028,20 +4029,11 @@ class RecordingModel with ChangeNotifier {
     final f = parent.target;
     if (f == null) return;
     final dir = bind.mainVideoSaveDirectory(root: false);
-    f.dialogManager.show((setState, close, context) {
-      return CustomAlertDialog(
-        title: const Text('Gravação salva'),
-        content: SelectionArea(
-            child: Text('O vídeo foi salvo na pasta:\n$dir')),
-        actions: [
-          dialogButton('Abrir pasta', onPressed: () {
-            close();
-            if (dir.isNotEmpty) Process.run('explorer', [dir]);
-          }),
-          dialogButton('Fechar', isOutline: true, onPressed: close),
-        ],
-      );
-    }, tag: 'levx-gravacao-salva');
+    String nome = '';
+    try {
+      nome = f.ffiModel.pi.hostname;
+    } catch (_) {}
+    levxMostrarGravacao(f.dialogManager, dir, f.id, nome);
   }
 
   updateStatus(bool status) {
