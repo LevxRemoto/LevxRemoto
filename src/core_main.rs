@@ -46,7 +46,10 @@ pub fn core_main() -> Option<CoreMainAction> {
     // LevxRemoto: modo "renderizar gravacao" (usado pelo app Tecnico, sem abrir a interface)
     {
         let a: Vec<String> = std::env::args().collect();
-        if a.get(1).map(|s| s.as_str()) == Some("--levx-render") {
+        if matches!(
+            a.get(1).map(|s| s.as_str()),
+            Some("--levx-render") | Some("--levx-mics") | Some("--levx-mictest")
+        ) {
             let _ = crate::levx_rec::cli(&a[1..]);
             return None;
         }
