@@ -1,0 +1,79 @@
+name: LevxRemoto Compilar tudo
+
+# Sobe a versao em +1 (ex.: 1.5.5 vira 1.5.6), grava no projeto e dispara as 3 compilacoes
+# (Cliente e Tecnico para Windows, Tecnico para Android), todas com o mesmo numero.
+on:
+  workflow_dispatch:
+    inputs:
+      android:
+        description: Compilar tambem o Android
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  versao:
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: master
+          persist-credentials: true
+
+      - name: Subir a versao em +1
+        id: v
+        run: |
+          python3 - <<'PY'
+          import re, os
+          s = open('Cargo.toml', encoding='utf-8').read()
+          m = re.search(r'^version = "(\d+)\.(\d+)\.(\d+)"', s, re.M)
+          if not m:
+              raise SystemExit('versao nao encontrada no Cargo.toml')
+          a, b, c = map(int, m.groups())
+          antiga = f'{a}.{b}.{c}'
+          nova = f'{a}.{b}.{c + 1}'
+          s = s.replace(m.group(0), f'version = "{nova}"', 1)
+          open('Cargo.toml', 'w', encoding='utf-8').write(s)
+          l = open('Cargo.lock', encoding='utf-8').read()
+          velho = f'name = "rustdesk"\nversion = "{antiga}"'
+          if velho not in l:
+              raise SystemExit('rustdesk nao encontrado no Cargo.lock')
+          l = l.replace(velho, f'name = "rustdesk"\nversion = "{nova}"', 1)
+          open('Cargo.lock', 'w', encoding='utf-8').write(l)
+          p = open('flutter/pubspec.yaml', encoding='utf-8').read()
+          mp = re.search(r'^version: (\d+\.\d+\.\d+)\+(\d+)', p, re.M)
+          if not mp:
+              raise SystemExit('versao nao encontrada no pubspec.yaml')
+          p = p.replace(mp.group(0), f'version: {nova}+{int(mp.group(2)) + 1}', 1)
+          open('flutter/pubspec.yaml', 'w', encoding='utf-8').write(p)
+          open(os.environ['GITHUB_OUTPUT'], 'a').write(f'versao={nova}\n')
+          print(f'{antiga} -> {nova}')
+          PY
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock flutter/pubspec.yaml
+          v=$(grep -m1 '^version = ' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
+          git commit -m "Versao $v"
+          git push origin HEAD:master
+
+  disparar:
+    needs: [versao]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Disparar as compilacoes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh workflow run levx-windows.yml --repo "$REPO" --ref master -f flavor=cliente -f upload-artifact=true -f upload-tag=levx -f publish-update-metadata=false
+          gh workflow run levx-windows.yml --repo "$REPO" --ref master -f flavor=tecnico -f upload-artifact=true -f upload-tag=levx -f publish-update-metadata=false
+          if [ "${{ inputs.android }}" = "true" ]; then
+            gh workflow run levx-android.yml --repo "$REPO" --ref master -f upload-tag=levx
+          fi
+          echo "Versao ${{ needs.versao.outputs.versao }}: compilacoes disparadas."
