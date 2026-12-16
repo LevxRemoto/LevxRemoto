@@ -420,6 +420,17 @@ jobs:
               if ($signature.Status -ne 'Valid') { throw "Invalid template payload signature: $($_.FullName) ($($signature.Status))" }
             }
 
+      - name: Baixar ffmpeg (so no Tecnico, para a gravacao)
+        if: inputs.flavor == 'tecnico'
+        shell: bash
+        run: |
+          mkdir -p /tmp/ff && cd /tmp/ff
+          curl -L --fail --retry 3 -o ff.zip "https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip" || curl -L --fail --retry 3 -o ff.zip "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+          7z e -y ff.zip "*/bin/ffmpeg.exe" -o./out
+          test -f ./out/ffmpeg.exe
+          cp ./out/ffmpeg.exe "$GITHUB_WORKSPACE/rustdesk/ffmpeg.exe"
+          ls -la "$GITHUB_WORKSPACE/rustdesk/ffmpeg.exe"
+
       - name: Build template packer
         if: env.UPLOAD_ARTIFACT == 'true' && env.SIGN_BASE_URL != '-2'
         shell: bash
