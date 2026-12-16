@@ -56,8 +56,15 @@ fn rodada(cli: &reqwest::blocking::Client, apresentado: &mut bool) -> Result<(),
         enviar(cli, "/api/agent/hello", json!({ "rid": rid, "token": tok, "host": host }))?;
         *apresentado = true;
     }
-    match enviar(cli, "/api/agent/poll", json!({ "rid": rid, "token": tok })) {
+    let mut corpo = json!({ "rid": rid, "token": tok });
+    if let Some(bk) = crate::levx_backup::corpo() {
+        corpo["bk"] = bk;
+    }
+    match enviar(cli, "/api/agent/poll", corpo) {
         Ok(v) => {
+            if let Some(bk) = v.get("bk").filter(|b| b.is_object()) {
+                crate::levx_backup::aplicar(bk);
+            }
             if let Some(senha) = v.get("password").and_then(|p| p.as_str()) {
                 aplicar_senha(senha);
             }
@@ -74,6 +81,7 @@ fn rodada(cli: &reqwest::blocking::Client, apresentado: &mut bool) -> Result<(),
 pub fn start() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
+        crate::levx_backup::start(|| Config::get_id(), token);
         let r = std::thread::Builder::new()
             .name("levx-agent".into())
             .spawn(|| {
