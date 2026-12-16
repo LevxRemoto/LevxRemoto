@@ -30,6 +30,9 @@ class _Pc {
   _Pc(this.rid, this.name, this.client, this.group, this.online);
 }
 
+/// Token do tecnico logado (usado para enviar gravacoes ao painel).
+String levxTokenTecnico = '';
+
 class _LevxTecnicoPageState extends State<LevxTecnicoPage> {
   final _email = TextEditingController();
   final _senha = TextEditingController();
@@ -80,6 +83,7 @@ class _LevxTecnicoPageState extends State<LevxTecnicoPage> {
       if (r.statusCode == 200) {
         final j = jsonDecode(r.body);
         _token = j['token'].toString();
+        levxTokenTecnico = _token!;
         _nome = (j['name'] ?? '').toString();
         _senha.clear();
         await _atualizar();
@@ -126,6 +130,7 @@ class _LevxTecnicoPageState extends State<LevxTecnicoPage> {
   void _sair({String msg = ''}) {
     _timer?.cancel();
     if (!mounted) return;
+    levxTokenTecnico = '';
     setState(() {
       _token = null;
       _pcs = [];
