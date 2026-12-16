@@ -685,6 +685,10 @@ pub async fn start_server(is_server: bool, no_server: bool) {
             }
         }
         crate::common::set_server_running(true);
+        // LevxRemoto: so o processo que atende conexoes (servico) fala com o painel
+        if !cfg!(windows) || crate::is_server() {
+            crate::levx_agent::start();
+        }
         if !cfg!(windows) || crate::is_server() {
             std::thread::spawn(move || {
                 if let Err(err) = crate::ipc::start("") {
