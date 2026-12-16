@@ -13,6 +13,7 @@ import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
+import 'levx_tecnico_page.dart';
 
 import '../../common.dart';
 import '../../common/formatter/id_formatter.dart';
@@ -304,6 +305,8 @@ class _ConnectionPageState extends State<ConnectionPage>
   @override
   Widget build(BuildContext context) {
     final isOutgoingOnly = bind.isOutgoingOnly();
+    // LevxRemoto Tecnico: tela propria com login no painel e lista de computadores
+    if (isOutgoingOnly) return const LevxTecnicoPage();
     return Column(
       children: [
         Expanded(
