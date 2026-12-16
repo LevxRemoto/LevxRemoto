@@ -401,3 +401,17 @@ class _LevxTecnicoPageState extends State<LevxTecnicoPage> {
     );
   }
 }
+
+
+/// Tela inicial do aplicativo Android (celular do tecnico).
+class LevxMobileHome extends StatelessWidget {
+  const LevxMobileHome({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      backgroundColor: _kFundo,
+      body: SafeArea(child: LevxTecnicoPage()),
+    );
+  }
+}
