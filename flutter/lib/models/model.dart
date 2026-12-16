@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Process;
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -3995,6 +3996,7 @@ class RecordingModel with ChangeNotifier {
   RecordingModel(this.parent);
   bool _start = false;
   bool get start => _start;
+  String? _qualidadeAnterior;
 
   toggle() async {
     if (isIOS) return;
@@ -4004,9 +4006,42 @@ class RecordingModel with ChangeNotifier {
     if (pi == null) return;
     bool value = !_start;
     if (value) {
+      // LevxRemoto: grava na melhor qualidade (o zoom depois depende disso)
+      _qualidadeAnterior =
+          await bind.sessionGetImageQuality(sessionId: sessionId);
+      await bind.sessionSetImageQuality(
+          sessionId: sessionId, value: kRemoteImageQualityBest);
       await sessionRefreshVideo(sessionId, pi);
     }
     await bind.sessionRecordScreen(sessionId: sessionId, start: value);
+    if (!value) {
+      final q = _qualidadeAnterior;
+      if (q != null && q.isNotEmpty) {
+        await bind.sessionSetImageQuality(sessionId: sessionId, value: q);
+      }
+      _qualidadeAnterior = null;
+      _mostrarSalvo();
+    }
+  }
+
+  void _mostrarSalvo() {
+    final f = parent.target;
+    if (f == null) return;
+    final dir = bind.mainVideoSaveDirectory(root: false);
+    f.dialogManager.show((setState, close, context) {
+      return CustomAlertDialog(
+        title: const Text('Gravação salva'),
+        content: SelectionArea(
+            child: Text('O vídeo foi salvo na pasta:\n$dir')),
+        actions: [
+          dialogButton('Abrir pasta', onPressed: () {
+            close();
+            if (dir.isNotEmpty) Process.run('explorer', [dir]);
+          }),
+          dialogButton('Fechar', isOutline: true, onPressed: close),
+        ],
+      );
+    }, tag: 'levx-gravacao-salva');
   }
 
   updateStatus(bool status) {
