@@ -45,6 +45,7 @@ import '../common/widgets/dialog.dart';
 import 'input_model.dart';
 import '../desktop/pages/levx_gravacao.dart';
 import '../desktop/pages/levx_formulario.dart';
+import '../desktop/pages/levx_microfone.dart';
 import 'platform_model.dart';
 import 'package:flutter_hbb/utils/scale.dart';
 
@@ -4008,6 +4009,14 @@ class RecordingModel with ChangeNotifier {
     final pi = parent.target?.ffiModel.pi;
     if (pi == null) return;
     bool value = !_start;
+    if (value && isWindows) {
+      // LevxRemoto: o tecnico escolhe o microfone antes de comecar a gravar
+      final f = parent.target;
+      if (f != null) {
+        final ok = await levxEscolherMicrofone(f.dialogManager);
+        if (!ok) return;
+      }
+    }
     if (value) {
       // LevxRemoto: grava na melhor qualidade (o zoom depois depende disso)
       _qualidadeAnterior =
