@@ -2522,7 +2522,9 @@ pub fn apply_levx_branding() {
     // Cliente: so recebe conexoes; so entra com a senha entregue pelo painel
     d.insert("verification-method".to_owned(), "use-permanent-password".to_owned());
     d.insert("approve-mode".to_owned(), "password".to_owned());
-    config::HARD_SETTINGS.write().unwrap().insert("conn-type".to_owned(), "incoming".to_owned());
+    // LEVX_FLAVOR=tecnico (definido na compilacao): so conecta; senao: Cliente, so recebe
+    let conn_type = if option_env!("LEVX_FLAVOR") == Some("tecnico") { "outgoing" } else { "incoming" };
+    config::HARD_SETTINGS.write().unwrap().insert("conn-type".to_owned(), conn_type.to_owned());
     d.insert(
         "custom-rendezvous-server".to_owned(),
         "remote.levxsistemas.com.br".to_owned(),
