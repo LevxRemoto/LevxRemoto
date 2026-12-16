@@ -18,6 +18,7 @@ import 'package:flutter_hbb/utils/http_service.dart' as http;
 import '../../common.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
+import '../../desktop/pages/levx_formulario.dart';
 import 'address_book.dart';
 
 void clientClose(SessionID sessionId, FFI ffi) async {
@@ -1622,6 +1623,8 @@ Future<bool> desktopTryShowTabAuditDialogCloseCancelled(
     final page =
         tabController.state.value.tabs.firstWhere((tab) => tab.key == id).page;
     final ffi = (page as dynamic).ffi;
+    // LevxRemoto: formulario de atendimento ao encerrar a sessao
+    if (await levxFormularioAoFechar(ffi)) return true;
     final res = await showConnEndAuditDialogCloseCanceled(ffi: ffi);
     return res;
   } catch (e) {
