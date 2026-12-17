@@ -107,6 +107,23 @@ class _LevxCardAtualizacaoState extends State<LevxCardAtualizacao> {
 
   Future<void> _atualizar() async {
     if (_baixando) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Atualizar agora?'),
+        content: const Text(
+            'O programa será fechado para instalar a versão nova. Se houver uma sessão ou gravação aberta, ela será encerrada.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Continuar')),
+        ],
+      ),
+    );
+    if (ok != true) return;
     setState(() {
       _baixando = true;
       _prog = 0;
@@ -148,13 +165,25 @@ class _LevxCardAtualizacaoState extends State<LevxCardAtualizacao> {
           throw 'o arquivo baixado não confere com o publicado';
         }
       }
-      await Process.start(arq.path, [], mode: ProcessStartMode.detached);
+      // fecha o programa antigo e so depois abre o instalador (com o antigo
+      // aberto, a janela de atualizacao nao aparece)
+      final nomeExe = Platform.resolvedExecutable.split('\\').last;
+      final bat = File('${dir.path}\\levx-atualizar.bat');
+      await bat.writeAsString(
+          '@echo off\r\nchcp 65001 >nul\r\nping -n 3 127.0.0.1 >nul\r\ntaskkill /F /IM "$nomeExe" >nul 2>&1\r\nping -n 3 127.0.0.1 >nul\r\nstart "" "${arq.path}"\r\nexit\r\n',
+          flush: true);
       if (mounted) {
         setState(() {
           _baixando = false;
           _msg =
-              'Abrimos a versão nova. Na janela dela, clique em "Iniciar atualização".';
+              'Fechando o programa para abrir a atualização. Na janela nova, clique em "Iniciar atualização".';
         });
+      }
+      try {
+        await Process.start('cmd.exe', ['/c', 'call', bat.path],
+            mode: ProcessStartMode.detached);
+      } catch (_) {
+        await Process.start(arq.path, [], mode: ProcessStartMode.detached);
       }
     } catch (e) {
       if (mounted) {
