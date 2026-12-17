@@ -251,14 +251,28 @@ fn smooth(s: f64) -> f64 {
     s * s * (3.0 - 2.0 * s)
 }
 
+// LevxRemoto: tempos e curva do zoom (estilo OpenScreen: arranca e freia devagar)
+const ZOOM_MAX: f64 = 1.75; // ampliacao maxima
+const ZOOM_ANTES: f64 = 0.8; // comeca a ampliar antes do clique
+const ZOOM_ENTRADA: f64 = 1.0; // duracao da entrada
+const ZOOM_PARADO: f64 = 1.0; // tempo ampliado depois do clique
+const ZOOM_SAIDA: f64 = 0.8; // duracao da saida
+const ZOOM_JUNTAR: f64 = 0.3; // cliques com menos que isso entre um zoom e outro ficam juntos
+
+/// 0 -> 1 com partida suave e freada longa
+fn suave(s: f64) -> f64 {
+    let g = smooth(s);
+    1.0 - (1.0 - g) * (1.0 - g) * (1.0 - g)
+}
+
 /// grupos de cliques: (inicio, fim) em segundos
 fn zoom_segments(evs: &[Ev], dur: f64) -> Vec<(f64, f64)> {
     let mut segs: Vec<(f64, f64)> = Vec::new();
     for e in evs.iter().filter(|e| e.down) {
-        let a = (e.t - 0.35).max(0.0);
-        let b = e.t + 1.6;
+        let a = (e.t - ZOOM_ANTES).max(0.0);
+        let b = e.t + ZOOM_PARADO + ZOOM_SAIDA;
         if let Some(l) = segs.last_mut() {
-            if a <= l.1 + 0.6 {
+            if a <= l.1 + ZOOM_JUNTAR {
                 l.1 = b;
                 continue;
             }
@@ -279,7 +293,7 @@ fn zoom_at(segs: &[(f64, f64)], t: f64, zmax: f64) -> f64 {
         if t < a - 0.01 || t > b + 0.01 {
             continue;
         }
-        let v = smooth((t - a) / 0.45) * smooth((b - t) / 0.6);
+        let v = suave((t - a) / ZOOM_ENTRADA) * suave((b - t) / ZOOM_SAIDA);
         if v > m {
             m = v;
         }
@@ -546,7 +560,7 @@ pub fn render(meta_path: &str, o: &Opts) -> Result<PathBuf, String> {
             my = evs[ei].y;
             ei += 1;
         }
-        let z = if use_zoom { zoom_at(&segs, t, 2.0) } else { 1.0 };
+        let z = if use_zoom { zoom_at(&segs, t, ZOOM_MAX) } else { 1.0 };
         let (cw, chh) = (w / z, h / z);
         // a camera segue o mouse de forma suave e nunca deixa o cursor sair do quadro
         cx += (mx - cx) * 0.12;
