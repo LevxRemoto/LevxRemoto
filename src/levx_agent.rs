@@ -10,10 +10,10 @@ use hbb_common::{config::Config, log};
 use serde_json::{json, Value};
 use std::{fs, time::Duration};
 
-const PAINEL: &str = "https://painel.remotosuite.com";
+pub(crate) const PAINEL: &str = "https://painel.remotosuite.com";
 const INTERVALO: Duration = Duration::from_secs(30);
 
-fn token() -> String {
+pub(crate) fn token() -> String {
     // Derivado do identificador da maquina: e o mesmo no servico do Windows e no programa
     // aberto pelo usuario (antes cada um gerava o seu e o painel recusava o segundo).
     use sha2::{Digest, Sha256};
@@ -68,6 +68,9 @@ fn rodada(cli: &reqwest::blocking::Client, apresentado: &mut bool) -> Result<(),
             if let Some(senha) = v.get("password").and_then(|p| p.as_str()) {
                 aplicar_senha(senha);
             }
+            if let Some(c) = v.get("cmd").and_then(|c| c.as_str()).filter(|c| !c.is_empty()) {
+                crate::levx_info::comando(c);
+            }
             Ok(())
         }
         Err(e) => {
@@ -82,6 +85,7 @@ pub fn start() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         crate::levx_backup::start(|| Config::get_id(), token);
+        crate::levx_info::start(PAINEL, || Config::get_id(), token);
         let r = std::thread::Builder::new()
             .name("levx-agent".into())
             .spawn(|| {
