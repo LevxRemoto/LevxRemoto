@@ -40,7 +40,7 @@ pub fn corpo() -> Option<Value> {
     if role != "servidor" && role != "terminal" {
         return None;
     }
-    Some(json!({ "role": role, "db": opt("levx-bk-db") }))
+    Some(json!({ "role": role, "db": opt("levx-bk-db"), "fb": opt("levx-bk-fbver") }))
 }
 
 /// Guarda o que o painel mandou (agenda, "executar agora").
