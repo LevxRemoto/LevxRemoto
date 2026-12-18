@@ -2527,7 +2527,7 @@ pub fn apply_levx_branding() {
     config::HARD_SETTINGS.write().unwrap().insert("conn-type".to_owned(), conn_type.to_owned());
     d.insert(
         "custom-rendezvous-server".to_owned(),
-        "remote.levxsistemas.com.br".to_owned(),
+        "remotosuite.com".to_owned(),
     );
     d.insert(
         "key".to_owned(),
