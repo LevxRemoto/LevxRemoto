@@ -390,6 +390,8 @@ pub struct Opts {
     pub cursor: bool,
     pub audio: bool,
     pub mic: bool,
+    pub ruido: bool,
+    pub ganho: u32, // 100 = normal
     pub quality: String, // "wa" | "alta" | "orig"
 }
 
@@ -506,7 +508,16 @@ pub fn render(meta_path: &str, o: &Opts) -> Result<PathBuf, String> {
         prox += 1;
     }
     if use_mic {
-        enc.args(["-f", "s16le", "-ar", &mic_rate.to_string(), "-ac", &mic_ch.to_string(), "-i"]).arg(&micpcm);
+        let mic2 = base.with_extension("mic2.pcm");
+        let (mut m_in, mut m_rate, mut m_ch) = (micpcm.clone(), mic_rate, mic_ch);
+        if o.ruido || o.ganho != 100 {
+            if tratar_mic(&micpcm, &mic2, mic_rate as u32, mic_ch as usize, o.ruido, o.ganho as f32 / 100.0).is_ok() {
+                m_in = mic2;
+                m_rate = 48000;
+                m_ch = 1;
+            }
+        }
+        enc.args(["-f", "s16le", "-ar", &m_rate.to_string(), "-ac", &m_ch.to_string(), "-i"]).arg(&m_in);
         idx_mic = Some(prox);
     }
     match (idx_cli, idx_mic) {
@@ -607,7 +618,7 @@ pub fn render(meta_path: &str, o: &Opts) -> Result<PathBuf, String> {
         return Err(msg);
     }
     let _ = fs::remove_file(&log_path);
-    for ext in ["audio.pcm", "mic.pcm", "events.csv"] {
+    for ext in ["audio.pcm", "mic.pcm", "mic2.pcm", "events.csv"] {
         let _ = fs::remove_file(base.with_extension(ext));
     }
     if o.quality != "orig" {
@@ -738,8 +749,88 @@ fn blend(dst: &mut [u8], dw: usize, dh: usize, sp: &[u8], sw: usize, sh: usize, 
     }
 }
 
+/// Trata o microfone: mono, 48 kHz, reducao de ruido (nnnoiseless) e ganho. Saida s16le mono 48k.
+fn tratar_mic(src: &Path, dst: &Path, rate: u32, ch: usize, ruido: bool, ganho: f32) -> Result<(), String> {
+    use std::io::{BufReader, BufWriter, Read, Write};
+    let ch = ch.max(1);
+    let mut rd = BufReader::new(File::open(src).map_err(|e| e.to_string())?);
+    let mut wr = BufWriter::new(File::create(dst).map_err(|e| e.to_string())?);
+    let mut den = nnnoiseless::DenoiseState::new();
+    let fs = nnnoiseless::DenoiseState::FRAME_SIZE;
+    let passo = rate as f64 / 48000.0;
+    let mut inp: Vec<f32> = Vec::new();
+    let mut pos = 0f64;
+    let mut q: Vec<f32> = Vec::new();
+    let mut bytes = vec![0u8; 8192 * ch * 2];
+    let mut resto: Vec<u8> = Vec::new();
+    let mut fora: Vec<u8> = Vec::new();
+    let mut saida = [0f32; nnnoiseless::DenoiseState::FRAME_SIZE];
+    let mut entrada = [0f32; nnnoiseless::DenoiseState::FRAME_SIZE];
+    let mut fim = false;
+    while !fim {
+        let n = rd.read(&mut bytes).map_err(|e| e.to_string())?;
+        if n == 0 {
+            fim = true;
+        } else {
+            resto.extend_from_slice(&bytes[..n]);
+        }
+        let fr = resto.len() / (2 * ch);
+        for i in 0..fr {
+            let mut s = 0f32;
+            for c in 0..ch {
+                let o = (i * ch + c) * 2;
+                s += i16::from_le_bytes([resto[o], resto[o + 1]]) as f32;
+            }
+            inp.push(s / ch as f32);
+        }
+        resto.drain(..fr * 2 * ch);
+        if (passo - 1.0).abs() < 1e-9 {
+            q.extend(inp.drain(..));
+        } else {
+            while pos + 1.0 < inp.len() as f64 {
+                let i = pos as usize;
+                let f = (pos - i as f64) as f32;
+                q.push(inp[i] * (1.0 - f) + inp[i + 1] * f);
+                pos += passo;
+            }
+            let d = (pos as usize).min(inp.len());
+            inp.drain(..d);
+            pos -= d as f64;
+        }
+        if fim && !q.is_empty() && q.len() % fs != 0 {
+            let falta = fs - q.len() % fs;
+            q.extend(std::iter::repeat(0.0).take(falta));
+        }
+        let mut usados = 0;
+        while q.len() - usados >= fs {
+            entrada.copy_from_slice(&q[usados..usados + fs]);
+            usados += fs;
+            if ruido {
+                den.process_frame(&mut saida, &entrada);
+            } else {
+                saida.copy_from_slice(&entrada);
+            }
+            for v in saida.iter() {
+                let mut y = *v / 32768.0 * ganho;
+                let a = y.abs();
+                if a > 0.8 {
+                    y = y.signum() * (0.8 + 0.2 * ((a - 0.8) / 0.2).tanh());
+                }
+                let s = (y * 32767.0).clamp(-32768.0, 32767.0) as i16;
+                fora.extend_from_slice(&s.to_le_bytes());
+            }
+        }
+        q.drain(..usados);
+        if !fora.is_empty() {
+            wr.write_all(&fora).map_err(|e| e.to_string())?;
+            fora.clear();
+        }
+    }
+    wr.flush().map_err(|e| e.to_string())
+}
+
 /// Entrada de linha de comando:
-///   --levx-render <meta.json> <zoom 0|1> <cursor 0|1> <audio 0|1> <wa|alta|orig> [mic 0|1]
+///   --levx-render <meta.json> <zoom 0|1> <cursor 0|1> <audio 0|1> <wa|alta|orig> [mic 0|1] [ruido 0|1] [ganho % (100 = normal)]
 ///   --levx-mics <arquivo de saida>
 ///   --levx-mictest <arquivo de saida> <nome do microfone>
 pub fn cli(args: &[String]) -> i32 {
@@ -756,6 +847,8 @@ pub fn cli(args: &[String]) -> i32 {
         cursor: args[3] == "1",
         audio: args[4] == "1",
         mic: args.get(6).map_or(false, |m| m == "1"),
+        ruido: args.get(7).map_or(false, |m| m == "1"),
+        ganho: args.get(8).and_then(|m| m.parse::<u32>().ok()).unwrap_or(100).clamp(50, 600),
         quality: args[5].clone(),
     };
     match render(&args[1], &o) {
