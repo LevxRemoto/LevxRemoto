@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../../common.dart';
 import '../../models/platform_model.dart';
+import 'levx_detalhes.dart';
 
 const String kLevxPainel = 'https://painel.remotosuite.com';
 const Color _kRoxo = Color(0xFF910EE2);
@@ -28,7 +29,8 @@ class _Pc {
   final String client;
   final String group;
   final bool online;
-  _Pc(this.rid, this.name, this.client, this.group, this.online);
+  final int thumb; // instante da miniatura (0 = sem imagem)
+  _Pc(this.rid, this.name, this.client, this.group, this.online, [this.thumb = 0]);
 }
 
 /// Token do tecnico logado: guardado na configuracao local para que as janelas
@@ -121,6 +123,7 @@ class _LevxTecnicoPageState extends State<LevxTecnicoPage> {
                   (e['client'] ?? '').toString(),
                   (e['group'] ?? '').toString(),
                   e['online'] == true,
+                  int.tryParse('${e['thumb'] ?? 0}') ?? 0,
                 ))
             .toList();
         lista.sort((a, b) {
@@ -263,7 +266,18 @@ class _LevxTecnicoPageState extends State<LevxTecnicoPage> {
 
   Widget _cartaoPc(_Pc pc) {
     final ocupado = _conectando == pc.rid;
-    return Container(
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () {
+        if (_token == null) return;
+        Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => LevxDetalhesPage(
+                rid: pc.rid,
+                nome: pc.name,
+                token: _token!,
+                conectar: () => _conectar(pc))));
+      },
+      child: Container(
       decoration: BoxDecoration(
           color: _kCartao,
           borderRadius: BorderRadius.circular(10),
@@ -271,8 +285,12 @@ class _LevxTecnicoPageState extends State<LevxTecnicoPage> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(
         children: [
-          Icon(Icons.desktop_windows_outlined,
-              color: pc.online ? Colors.white : _kTextoSuave, size: 28),
+          LevxMiniatura(
+              rid: pc.rid,
+              token: _token ?? '',
+              versao: pc.thumb,
+              largura: 112,
+              online: pc.online),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -324,7 +342,7 @@ class _LevxTecnicoPageState extends State<LevxTecnicoPage> {
                 style: TextStyle(color: Color(0xFF8B82A8), fontSize: 13)),
         ],
       ),
-    );
+    ));
   }
 
   Widget _lista() {
