@@ -19,7 +19,7 @@ use std::{
     time::Duration,
 };
 
-const PAINEL: &str = "https://painel.levxsistemas.com.br";
+const PAINEL: &str = "https://painel.remotosuite.com";
 
 struct Agenda {
     days: Vec<u32>,  // 0 = domingo ... 6 = sabado
