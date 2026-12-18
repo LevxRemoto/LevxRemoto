@@ -13,6 +13,8 @@ pub use platform::{
 mod server;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod levx_agent;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod levx_info;
 mod levx_backup;
 mod levx_cursor;
 mod levx_rec;
