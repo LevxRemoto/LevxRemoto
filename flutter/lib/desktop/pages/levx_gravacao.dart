@@ -39,6 +39,8 @@ class _GravBodyState extends State<_GravBody> {
   String? _meta; // caminho do .json
   bool _procurando = true;
   bool _zoom = true, _cursor = true, _audio = true, _mic = true;
+  bool _ruido = true;
+  int _ganho = 100;
   bool _temAudio = false, _temMic = false;
   String _micErro = '';
   String _qual = 'wa';
@@ -135,7 +137,9 @@ class _GravBodyState extends State<_GravBody> {
         _cursor ? '1' : '0',
         (_audio && _temAudio) ? '1' : '0',
         _qual,
-        (_mic && _temMic) ? '1' : '0'
+        (_mic && _temMic) ? '1' : '0',
+        _ruido ? '1' : '0',
+        _ganho.toString()
       ]);
     } catch (e) {
       setState(() {
@@ -269,6 +273,23 @@ class _GravBodyState extends State<_GravBody> {
         _chk('Cursor LevxRemoto (seta roxa)', _cursor, (v) => setState(() => _cursor = v)),
         if (_temMic)
           _chk('Incluir minha voz (microfone)', _mic, (v) => setState(() => _mic = v)),
+        if (_temMic && _mic)
+          _chk('Reduzir ruído do microfone', _ruido, (v) => setState(() => _ruido = v)),
+        if (_temMic && _mic)
+          Row(children: [
+            const Text('Volume do microfone:  '),
+            DropdownButton<int>(
+              value: _ganho,
+              items: const [
+                DropdownMenuItem(value: 100, child: Text('Normal')),
+                DropdownMenuItem(value: 150, child: Text('Mais alto (+50%)')),
+                DropdownMenuItem(value: 200, child: Text('Alto (2x)')),
+                DropdownMenuItem(value: 300, child: Text('Muito alto (3x)')),
+                DropdownMenuItem(value: 400, child: Text('Máximo (4x)')),
+              ],
+              onChanged: _gerando ? null : (v) => setState(() => _ganho = v ?? 100),
+            ),
+          ]),
         if (_temAudio)
           _chk('Incluir o som do computador do cliente', _audio,
               (v) => setState(() => _audio = v)),
