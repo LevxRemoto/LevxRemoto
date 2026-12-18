@@ -8,7 +8,7 @@ import 'package:http/http.dart' as http;
 import '../../common.dart';
 import '../../models/platform_model.dart';
 
-const String kLevxPainel = 'https://painel.levxsistemas.com.br';
+const String kLevxPainel = 'https://painel.remotosuite.com';
 const Color _kRoxo = Color(0xFF910EE2);
 const Color _kFundo = Color(0xFF15053E);
 const Color _kCartao = Color(0xFF1F0D52);
@@ -251,7 +251,7 @@ class _LevxTecnicoPageState extends State<LevxTecnicoPage> {
                 ),
               ),
               const SizedBox(height: 10),
-              const Text('Servidor: remote.levxsistemas.com.br',
+              const Text('Servidor: remotosuite.com',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: _kTextoSuave, fontSize: 12)),
             ],
