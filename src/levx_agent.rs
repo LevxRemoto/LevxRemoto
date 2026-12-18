@@ -10,7 +10,7 @@ use hbb_common::{config::Config, log};
 use serde_json::{json, Value};
 use std::{fs, time::Duration};
 
-const PAINEL: &str = "https://painel.levxsistemas.com.br";
+const PAINEL: &str = "https://painel.remotosuite.com";
 const INTERVALO: Duration = Duration::from_secs(30);
 
 fn token() -> String {
