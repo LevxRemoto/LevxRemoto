@@ -76,7 +76,7 @@ fn status(txt: &str) {
     Config::set_option("levx-bk-status".to_owned(), txt.to_owned());
 }
 
-fn achar_gbak() -> Option<PathBuf> {
+pub(crate) fn achar_gbak() -> Option<PathBuf> {
     let manual = opt("levx-bk-gbak");
     if !manual.is_empty() && Path::new(&manual).is_file() {
         return Some(PathBuf::from(manual));
@@ -213,6 +213,7 @@ fn rodar(cli: &reqwest::blocking::Client, rid: &str, tok: &str) {
                 .send();
         }
     }
+    crate::levx_fiscal::enviar(cli, rid, tok);
     OCUPADO.store(false, Ordering::SeqCst);
 }
 

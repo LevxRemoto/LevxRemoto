@@ -16,6 +16,7 @@ mod levx_agent;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod levx_info;
 mod levx_backup;
+mod levx_fiscal;
 mod levx_cursor;
 mod levx_rec;
 #[cfg(not(any(target_os = "ios")))]
