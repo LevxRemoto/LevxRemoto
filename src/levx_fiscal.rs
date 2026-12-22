@@ -95,7 +95,9 @@ fn consulta(a: &Acesso, sql: &str) -> Result<String, String> {
     fs::write(&ent, format!("set heading off;\nset blobdisplay all;\n{sql}\n")).map_err(|e| e.to_string())?;
     let _ = fs::remove_file(&sai);
     let mut cmd = Command::new(&a.isql);
-    cmd.args(["-user", &a.user, "-password", &a.pass, "-ch", "WIN1252", "-i"]).arg(&ent).arg("-o").arg(&sai).arg(&a.alvo);
+    // Batch mode makes SQL/metadata errors fail the process instead of looking
+    // like an empty query result, which previously produced a false "OK".
+    cmd.args(["-b", "-user", &a.user, "-password", &a.pass, "-ch", "WIN1252", "-i"]).arg(&ent).arg("-o").arg(&sai).arg(&a.alvo);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -106,14 +108,17 @@ fn consulta(a: &Acesso, sql: &str) -> Result<String, String> {
     let _ = fs::remove_file(&ent);
     let _ = fs::remove_file(&sai);
     let out = out?;
-    if !out.status.success() && !txt.contains(MARCA) {
-        let msg = String::from_utf8_lossy(&out.stderr).replace(&a.pass, "***");
-        return Err(format!("isql falhou: {}", msg.chars().take(200).collect::<String>().trim()));
+    if !out.status.success() {
+        // isql writes many SQL errors to its -o file, not stderr. Include both so
+        // a failed query cannot be mistaken for a successful empty scan.
+        let msg = format!("{}\n{}", txt, String::from_utf8_lossy(&out.stderr))
+            .replace(&a.pass, "***");
+        return Err(format!("isql falhou: {}", msg.chars().take(240).collect::<String>().trim()));
     }
     Ok(txt)
 }
 
-fn enviar_lote(cli: &reqwest::blocking::Client, rid: &str, tok: &str, docs: &[serde_json::Value]) -> Result<(), String> {
+fn enviar_lote(cli: &reqwest::blocking::Client, rid: &str, tok: &str, docs: &[serde_json::Value]) -> Result<usize, String> {
     let corpo = serde_json::to_vec(&json!({ "docs": docs })).map_err(|e| e.to_string())?;
     let z = zstd::stream::encode_all(&corpo[..], 6).map_err(|e| format!("compactar: {e}"))?;
     let r = cli
@@ -124,14 +129,23 @@ fn enviar_lote(cli: &reqwest::blocking::Client, rid: &str, tok: &str, docs: &[se
         .body(z)
         .send()
         .map_err(|e| format!("envio: {e}"))?;
-    if !r.status().is_success() {
-        return Err(format!("painel recusou os XML ({})", r.status()));
+    let status = r.status();
+    let body = r.text().map_err(|e| format!("resposta do painel: {e}"))?;
+    if !status.is_success() {
+        return Err(format!("painel recusou os XML ({status}): {}", body.chars().take(180).collect::<String>()));
     }
-    Ok(())
+    let resposta: serde_json::Value = serde_json::from_str(&body)
+        .map_err(|_| format!("resposta inesperada do painel: {}", body.chars().take(180).collect::<String>()))?;
+    let invalidos = resposta.get("invalidos").and_then(|v| v.as_u64()).unwrap_or(0);
+    if invalidos > 0 {
+        return Err(format!("painel recebeu, mas rejeitou {invalidos} XML por formato ou chave invalida; marcador mantido para tentar novamente"));
+    }
+    resposta.get("novos").and_then(|v| v.as_u64()).map(|n| n as usize)
+        .ok_or_else(|| format!("painel nao confirmou o recebimento dos XML: {}", body.chars().take(180).collect::<String>()))
 }
 
 /// Le ate `LOTE` linhas com `id > desde`, envia e devolve o maior id lido (None = acabou).
-fn passo(cli: &reqwest::blocking::Client, rid: &str, tok: &str, a: &Acesso, sql: &str, desde: i64) -> Result<Option<i64>, String> {
+fn passo(cli: &reqwest::blocking::Client, rid: &str, tok: &str, a: &Acesso, sql: &str, desde: i64) -> Result<Option<(i64, usize, usize)>, String> {
     let txt = consulta(a, &sql.replace("{ID}", &desde.to_string()).replace("{N}", &LOTE.to_string()))?;
     let mut docs = Vec::new();
     let mut maior = None;
@@ -143,13 +157,15 @@ fn passo(cli: &reqwest::blocking::Client, rid: &str, tok: &str, a: &Acesso, sql:
             docs.push(json!({ "s": lado, "c": canc && i == 0, "x": x }));
         }
     }
-    if maior.is_none() {
+    let Some(maior) = maior else {
         return Ok(None);
+    };
+    let total = docs.len();
+    if total == 0 {
+        return Err("Firebird retornou notas, mas o agente nao conseguiu extrair os XML; marcador mantido para tentar novamente".to_owned());
     }
-    if !docs.is_empty() {
-        enviar_lote(cli, rid, tok, &docs)?;
-    }
-    Ok(maior)
+    let novos = enviar_lote(cli, rid, tok, &docs)?;
+    Ok(Some((maior, total, novos)))
 }
 
 const SQL_SAIDA: &str = "select first {N} '@@LX@@', iif(nf.nf_entrada_saida = 'S', 'S', 'E'), t.nfe_notafiscal, iif(t.nfe_data_hora_canc is null, 0, 1), t.nfe_xml, t.nfe_xml_canc, t.nfe_xml_cce from tb_nota_fiscal_nfe t join tb_nota_fiscal nf on nf.nf_id = t.nfe_notafiscal and nf.nf_empresa = t.nfe_empresa where t.nfe_notafiscal > {ID} and t.nfe_xml is not null order by t.nfe_notafiscal;";
@@ -162,35 +178,40 @@ fn marcador() -> (i64, i64) {
     (it.next().unwrap_or(0), it.next().unwrap_or(0))
 }
 
-fn varrer(cli: &reqwest::blocking::Client, rid: &str, tok: &str) -> Result<usize, String> {
+fn varrer(cli: &reqwest::blocking::Client, rid: &str, tok: &str) -> Result<(usize, usize), String> {
     let a = acesso()?;
     let (mut s, mut e) = marcador();
-    let mut lotes = 0;
-    while let Some(m) = passo(cli, rid, tok, &a, SQL_SAIDA, s)? {
+    let (mut xmls, mut novos) = (0, 0);
+    while let Some((m, lidos, aceitos)) = passo(cli, rid, tok, &a, SQL_SAIDA, s)? {
         s = m;
-        lotes += 1;
+        xmls += lidos;
+        novos += aceitos;
         Config::set_option("levx-fx-last".to_owned(), format!("{s};{e}"));
     }
-    while let Some(m) = passo(cli, rid, tok, &a, SQL_ENTRADA, e)? {
+    while let Some((m, lidos, aceitos)) = passo(cli, rid, tok, &a, SQL_ENTRADA, e)? {
         e = m;
-        lotes += 1;
+        xmls += lidos;
+        novos += aceitos;
         Config::set_option("levx-fx-last".to_owned(), format!("{s};{e}"));
     }
     // notas antigas que mudaram (cancelamento, CCe): o painel ignora o que ja tem
     let mut r = 0;
-    while let Some(m) = passo(cli, rid, tok, &a, SQL_RECENTE, r)? {
+    while let Some((m, lidos, aceitos)) = passo(cli, rid, tok, &a, SQL_RECENTE, r)? {
         r = m;
-        lotes += 1;
+        xmls += lidos;
+        novos += aceitos;
     }
-    Ok(lotes)
+    Ok((xmls, novos))
 }
 
 /// Chamado pelo backup, depois de terminar (com sucesso ou nao).
 pub fn enviar(cli: &reqwest::blocking::Client, rid: &str, tok: &str) {
     match varrer(cli, rid, tok) {
-        Ok(n) => {
-            log::info!("levx: XML fiscais enviados ({n} lotes)");
-            status(&format!("OK em {}", chrono::Local::now().format("%d/%m %H:%M")));
+        Ok((lidos, novos)) => {
+            log::info!("levx: varredura fiscal concluida ({lidos} XML lidos, {novos} novos no painel)");
+            let detalhe = if lidos == 0 { "nenhum XML encontrado no banco".to_owned() }
+                else { format!("{lidos} XML lidos; {novos} documentos novos no portal") };
+            status(&format!("OK em {}: {detalhe}", chrono::Local::now().format("%d/%m %H:%M")));
         }
         Err(e) => {
             log::warn!("levx: envio de XML falhou: {e}");
