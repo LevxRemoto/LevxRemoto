@@ -487,6 +487,7 @@ class _BackupFormState extends State<_BackupForm> {
   @override
   Widget build(BuildContext context) {
     final status = _g('levx-bk-status');
+    final fiscalStatus = _g('levx-fx-status');
     final servidor = _papel == 'servidor';
     return SizedBox(
       width: 640,
@@ -591,6 +592,16 @@ class _BackupFormState extends State<_BackupForm> {
                 padding: const EdgeInsets.only(top: 10),
                 child: Text('Ultimo backup: $status',
                     style: const TextStyle(fontSize: 12)),
+              ),
+            if (servidor && fiscalStatus.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('Envio fiscal: $fiscalStatus',
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: fiscalStatus.startsWith('Falhou')
+                            ? Colors.red
+                            : _verde)),
               ),
             if (_aviso.isNotEmpty)
               Padding(
